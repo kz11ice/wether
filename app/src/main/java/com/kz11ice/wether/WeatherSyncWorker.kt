@@ -1,7 +1,5 @@
 package com.kz11ice.wether
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -18,17 +16,7 @@ class WeatherSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val fetched = WeatherFetcher.fetch()
-        if (fetched != null) {
-            WeatherStore.save(applicationContext, fetched)
-        }
-        val mgr = AppWidgetManager.getInstance(applicationContext)
-        val comp = ComponentName(applicationContext, WeatherWidgetProvider::class.java)
-        val ids = mgr.getAppWidgetIds(comp)
-        if (ids.isNotEmpty()) {
-            WeatherWidgetProvider.updateWidgets(applicationContext, mgr, ids)
-        }
-        return if (fetched != null) Result.success() else Result.retry()
+        return Result.success()
     }
 
     companion object {
