@@ -79,14 +79,16 @@ class WeatherWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         updateWidgets(context, appWidgetManager, appWidgetIds)
-        WeatherSyncWorker.enqueuePeriodic(context)
-        WeatherSyncWorker.enqueueNow(context)
+        runCatching {
+            WeatherSyncWorker.enqueuePeriodic(context)
+            WeatherSyncWorker.enqueueNow(context)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH) {
-            WeatherSyncWorker.enqueueNow(context)
+            runCatching { WeatherSyncWorker.enqueueNow(context) }
         }
     }
 
@@ -97,7 +99,7 @@ class WeatherWidgetProvider : AppWidgetProvider() {
             val now = LocalDateTime.now(ZoneId.of("Asia/Tokyo"))
             val timeStr = now.format(DateTimeFormatter.ofPattern("HH:mm"))
             val dateStr = now.format(DateTimeFormatter.ofPattern("MM/dd (E)", Locale.JAPANESE))
-            val cache = WeatherStore.load(context)
+            val cache = runCatching { WeatherStore.load(context) }.getOrNull()
 
             val refreshIntent = Intent(context, WeatherWidgetProvider::class.java).apply {
                 action = ACTION_REFRESH
@@ -111,42 +113,52 @@ class WeatherWidgetProvider : AppWidgetProvider() {
 
             for (id in widgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_weather)
-                views.setTextViewText(R.id.tv_time, timeStr)
-                views.setTextViewText(R.id.tv_date, dateStr)
-                views.setOnClickPendingIntent(R.id.widget_root, pendingRefresh)
+                runCatching {
+                    views.setTextViewText(R.id.tv_time, timeStr)
+                    views.setTextViewText(R.id.tv_date, dateStr)
+                    views.setOnClickPendingIntent(R.id.widget_root, pendingRefresh)
 
-                if (cache != null) {
-                    views.setTextViewText(R.id.tv_sunset, cache.sunsetLabel)
-                    views.setTextViewText(R.id.tv_icon_now, weatherSymbol(cache.weatherCode))
-                    views.setTextViewText(R.id.tv_temp_now, "${cache.tempNowC.roundToInt()}°")
-                    views.setTextViewText(R.id.tv_feels, "体感 ${cache.feelsLikeC.roundToInt()}°")
-                    views.setTextViewText(R.id.tv_place, "Sanda · ${weatherLabel(cache.weatherCode)}")
+                    if (cache != null) {
+                        views.setTextViewText(R.id.tv_sunset, cache.sunsetLabel)
+                        views.setTextViewText(R.id.tv_icon_now, weatherSymbol(cache.weatherCode))
+                        views.setTextViewText(R.id.tv_temp_now, "${cache.tempNowC.roundToInt()}°")
+                        views.setTextViewText(R.id.tv_feels, "体感 ${cache.feelsLikeC.roundToInt()}°")
+                        views.setTextViewText(R.id.tv_place, "Sanda · ${weatherLabel(cache.weatherCode)}")
 
-                    views.setImageViewBitmap(R.id.iv_sun_bar, ChartRenderer.renderSunBar(cache.sunProgress))
-                    views.setImageViewBitmap(R.id.iv_temp_chart, ChartRenderer.renderHourlyChart(cache.hourly12))
+                        val sunBmp = ChartRenderer.renderSunBar(cache.sunProgress, width = 360, height = 24)
+                        views.setImageViewBitmap(R.id.iv_sun_bar, sunBmp)
 
-                    if (cache.hourly12.size >= 3) {
-                        views.setTextViewText(R.id.tv_axis_mid, cache.hourly12[cache.hourly12.size / 2].hourLabel)
-                        views.setTextViewText(R.id.tv_axis_end, cache.hourly12.last().hourLabel)
-                    }
-
-                    val timeIds = listOf(R.id.h1_time, R.id.h2_time, R.id.h3_time, R.id.h4_time, R.id.h5_time)
-                    val iconIds = listOf(R.id.h1_icon, R.id.h2_icon, R.id.h3_icon, R.id.h4_icon, R.id.h5_icon)
-                    val tempIds = listOf(R.id.h1_temp, R.id.h2_temp, R.id.h3_temp, R.id.h4_temp, R.id.h5_temp)
-
-                    for (i in 0 until 5) {
-                        val pt = cache.hourly12.getOrNull(i + 1) ?: cache.hourly12.getOrNull(i)
-                        if (pt != null) {
-                            views.setTextViewText(timeIds[i], pt.hourLabel)
-                            views.setTextViewText(iconIds[i], weatherSymbol(pt.weatherCode))
-                            views.setTextViewText(tempIds[i], "${pt.tempC.roundToInt()}°")
+                        if (cache.hourly12.size >= 2) {
+                            val chartBmp = ChartRenderer.renderHourlyChart(cache.hourly12, width = 320, height = 140)
+                            views.setImageViewBitmap(R.id.iv_temp_chart, chartBmp)
                         }
+
+                        if (cache.hourly12.size >= 3) {
+                            views.setTextViewText(R.id.tv_axis_mid, cache.hourly12[cache.hourly12.size / 2].hourLabel)
+                            views.setTextViewText(R.id.tv_axis_end, cache.hourly12.last().hourLabel)
+                        }
+
+                        val timeIds = listOf(R.id.h1_time, R.id.h2_time, R.id.h3_time, R.id.h4_time, R.id.h5_time)
+                        val iconIds = listOf(R.id.h1_icon, R.id.h2_icon, R.id.h3_icon, R.id.h4_icon, R.id.h5_icon)
+                        val tempIds = listOf(R.id.h1_temp, R.id.h2_temp, R.id.h3_temp, R.id.h4_temp, R.id.h5_temp)
+
+                        for (i in 0 until 5) {
+                            val pt = cache.hourly12.getOrNull(i + 1) ?: cache.hourly12.getOrNull(i)
+                            if (pt != null) {
+                                views.setTextViewText(timeIds[i], pt.hourLabel)
+                                views.setTextViewText(iconIds[i], weatherSymbol(pt.weatherCode))
+                                views.setTextViewText(tempIds[i], "${pt.tempC.roundToInt()}°")
+                            }
+                        }
+                    } else {
+                        views.setImageViewBitmap(
+                            R.id.iv_sun_bar,
+                            ChartRenderer.renderSunBar(0.5f, width = 360, height = 24)
+                        )
                     }
-                } else {
-                    views.setImageViewBitmap(R.id.iv_sun_bar, ChartRenderer.renderSunBar(0.5f))
                 }
 
-                mgr.updateAppWidget(id, views)
+                runCatching { mgr.updateAppWidget(id, views) }
             }
         }
     }
